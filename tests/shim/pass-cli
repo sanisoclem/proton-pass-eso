@@ -1,0 +1,105 @@
+#!/usr/bin/env bash
+# Fake pass-cli for integration tests
+set -u
+
+if [ -n "${SHIM_LOG:-}" ]; then
+  echo "$*" >>"$SHIM_LOG"
+fi
+
+cmd="${1:-}"
+
+require_session() {
+  if [ -n "${SHIM_STATE_DIR:-}" ] && [ ! -e "$SHIM_STATE_DIR/logged_in" ]; then
+    echo "This operation requires an authenticated client" >&2
+    exit 1
+  fi
+}
+
+case "$cmd" in
+login)
+  if [ -n "${SHIM_STATE_DIR:-}" ]; then
+    touch "$SHIM_STATE_DIR/logged_in"
+  fi
+  exit 0
+  ;;
+test)
+  require_session
+  echo "Connection successful"
+  exit 0
+  ;;
+item)
+  require_session
+  sub="${2:-}"
+  uri="${3:-}"
+  if [ "$sub" != "view" ]; then
+    echo "unknown item subcommand: $sub" >&2
+    exit 1
+  fi
+  case "$uri" in
+  "pass://Vault/db/password")
+    printf 's3cr3t-pw\n'
+    ;;
+  "pass://Vault/db/username")
+    printf 'app_user\n'
+    ;;
+  "pass://Vault/db/totp?totp=code")
+    printf '123456\n'
+    ;;
+  "pass://My%20Vault/spaced%20item/password")
+    printf 'spaced-secret\n'
+    ;;
+  "pass://Vault/slow/password")
+    sleep 5
+    printf 'late\n'
+    ;;
+  "pass://Vault/db/nofield")
+    echo "Field does not exist: nofield" >&2
+    exit 1
+    ;;
+  "pass://Vault/db")
+    # expects: item view <uri> --output json
+    cat <<'EOF'
+{
+  "item": {
+    "id": "item123",
+    "share_id": "share123",
+    "vault_id": "vault123",
+    "content": {
+      "title": "db",
+      "note": "prod database",
+      "item_uuid": "uuid-1",
+      "content": {
+        "Login": {
+          "email": "",
+          "username": "app_user",
+          "password": "s3cr3t-pw",
+          "urls": ["https://db.example.com"],
+          "totp_uri": "otpauth://totp/x?secret=ABC",
+          "passkeys": []
+        }
+      },
+      "extra_fields": [
+        {"name": "api_key", "content": {"Hidden": "xyz-123"}}
+      ]
+    },
+    "state": "Active",
+    "flags": [],
+    "create_time": "2026-01-01T00:00:00",
+    "modify_time": "2026-01-02T00:00:00"
+  },
+  "attachments": []
+}
+EOF
+    ;;
+  *)
+    echo "Error finding item: Item not found" >&2
+    exit 1
+    ;;
+  esac
+  exit 0
+  ;;
+*)
+  echo "unknown command: $cmd" >&2
+  exit 1
+  ;;
+esac
